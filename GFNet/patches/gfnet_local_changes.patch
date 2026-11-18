@@ -14,39 +14,6 @@ index 75bc630..57fe27a 100644
  
  def auc(errors, thresholds):
      sort_idx = np.argsort(errors)
-diff --git a/model/transformer/__pycache__/__init__.cpython-310.pyc b/model/transformer/__pycache__/__init__.cpython-310.pyc
-index edf80e6..a75fc55 100644
-Binary files a/model/transformer/__pycache__/__init__.cpython-310.pyc and b/model/transformer/__pycache__/__init__.cpython-310.pyc differ
-diff --git a/model/transformer/__pycache__/dinov2.cpython-310.pyc b/model/transformer/__pycache__/dinov2.cpython-310.pyc
-index 632df01..a971960 100644
-Binary files a/model/transformer/__pycache__/dinov2.cpython-310.pyc and b/model/transformer/__pycache__/dinov2.cpython-310.pyc differ
-diff --git a/model/transformer/layers/__pycache__/__init__.cpython-310.pyc b/model/transformer/layers/__pycache__/__init__.cpython-310.pyc
-index a30aba5..f71acba 100644
-Binary files a/model/transformer/layers/__pycache__/__init__.cpython-310.pyc and b/model/transformer/layers/__pycache__/__init__.cpython-310.pyc differ
-diff --git a/model/transformer/layers/__pycache__/attention.cpython-310.pyc b/model/transformer/layers/__pycache__/attention.cpython-310.pyc
-index bc0bd5e..478272f 100644
-Binary files a/model/transformer/layers/__pycache__/attention.cpython-310.pyc and b/model/transformer/layers/__pycache__/attention.cpython-310.pyc differ
-diff --git a/model/transformer/layers/__pycache__/block.cpython-310.pyc b/model/transformer/layers/__pycache__/block.cpython-310.pyc
-index bd3901b..e93d86e 100644
-Binary files a/model/transformer/layers/__pycache__/block.cpython-310.pyc and b/model/transformer/layers/__pycache__/block.cpython-310.pyc differ
-diff --git a/model/transformer/layers/__pycache__/dino_head.cpython-310.pyc b/model/transformer/layers/__pycache__/dino_head.cpython-310.pyc
-index c3a3515..5fd08bf 100644
-Binary files a/model/transformer/layers/__pycache__/dino_head.cpython-310.pyc and b/model/transformer/layers/__pycache__/dino_head.cpython-310.pyc differ
-diff --git a/model/transformer/layers/__pycache__/drop_path.cpython-310.pyc b/model/transformer/layers/__pycache__/drop_path.cpython-310.pyc
-index 1f04980..445e1c0 100644
-Binary files a/model/transformer/layers/__pycache__/drop_path.cpython-310.pyc and b/model/transformer/layers/__pycache__/drop_path.cpython-310.pyc differ
-diff --git a/model/transformer/layers/__pycache__/layer_scale.cpython-310.pyc b/model/transformer/layers/__pycache__/layer_scale.cpython-310.pyc
-index fc9ef61..3f51666 100644
-Binary files a/model/transformer/layers/__pycache__/layer_scale.cpython-310.pyc and b/model/transformer/layers/__pycache__/layer_scale.cpython-310.pyc differ
-diff --git a/model/transformer/layers/__pycache__/mlp.cpython-310.pyc b/model/transformer/layers/__pycache__/mlp.cpython-310.pyc
-index 6e404b1..f53ab83 100644
-Binary files a/model/transformer/layers/__pycache__/mlp.cpython-310.pyc and b/model/transformer/layers/__pycache__/mlp.cpython-310.pyc differ
-diff --git a/model/transformer/layers/__pycache__/patch_embed.cpython-310.pyc b/model/transformer/layers/__pycache__/patch_embed.cpython-310.pyc
-index 86b8160..9b8f48b 100644
-Binary files a/model/transformer/layers/__pycache__/patch_embed.cpython-310.pyc and b/model/transformer/layers/__pycache__/patch_embed.cpython-310.pyc differ
-diff --git a/model/transformer/layers/__pycache__/swiglu_ffn.cpython-310.pyc b/model/transformer/layers/__pycache__/swiglu_ffn.cpython-310.pyc
-index ff9927a..c136468 100644
-Binary files a/model/transformer/layers/__pycache__/swiglu_ffn.cpython-310.pyc and b/model/transformer/layers/__pycache__/swiglu_ffn.cpython-310.pyc differ
 diff --git a/model/transformer/layers/attention.py b/model/transformer/layers/attention.py
 index b566a01..5ccd498 100644
 --- a/model/transformer/layers/attention.py
@@ -83,3 +50,63 @@ index b566a01..5ccd498 100644
  
          B, N, C = x.shape
          key = x if key is None else key
+diff --git a/train.py b/train.py
+index 2b926a9..e4cafe5 100644
+--- a/train.py
++++ b/train.py
+@@ -9,6 +9,7 @@ import torch.distributed as dist
+ from torch.nn.parallel import DistributedDataParallel as DDP
+ from torchvision import transforms
+ 
++import utils.numpy_compat  # noqa: F401  (NumPy 2.x hue-jitter fix; must precede transforms use)
+ import gfnet_configs
+ from model.network import GFNet
+ from datasets.homography_dataset_large_size import HomographyDataset, RandomGaussianBlur
+diff --git a/utils/numpy_compat.py b/utils/numpy_compat.py
+new file mode 100644
+index 0000000..33cac7e
+--- /dev/null
++++ b/utils/numpy_compat.py
+@@ -0,0 +1,42 @@
++"""NumPy 2.x compatibility shim for torchvision's PIL hue adjustment.
++
++torchvision 0.18 implements hue rotation as::
++
++    np_h += np.uint8(hue_factor * 255)
++
++For negative ``hue_factor`` (ColorJitter(hue=0.2) samples [-0.2, 0.2]) this
++raises ``OverflowError: Python integer -28 out of bounds for uint8`` under
++NumPy 2.x, whereas NumPy 1.x wrapped around silently (the intended uint8
++rotation). Reproduce the original wraparound with an explicit modulo.
++"""
++
++import numpy as np
++from PIL import Image
++
++import torchvision.transforms._functional_pil as _functional_pil
++
++
++def adjust_hue(img: Image.Image, hue_factor: float) -> Image.Image:
++    if not (-0.5 <= hue_factor <= 0.5):
++        raise ValueError(f"hue_factor ({hue_factor}) is not in [-0.5, 0.5].")
++
++    if not _functional_pil._is_pil_image(img):
++        raise TypeError(f"img should be PIL Image. Got {type(img)}")
++
++    input_mode = img.mode
++    if input_mode in {"L", "1", "I", "F"}:
++        return img
++
++    h, s, v = img.convert("HSV").split()
++
++    np_h = np.array(h, dtype=np.uint8)
++    # uint8 addition wraps around; do it explicitly to stay NumPy-2 compatible.
++    shift = int(hue_factor * 255)
++    np_h = ((np_h.astype(np.int16) + shift) % 256).astype(np.uint8)
++    h = Image.fromarray(np_h, "L")
++
++    img = Image.merge("HSV", (h, s, v)).convert(input_mode)
++    return img
++
++
++_functional_pil.adjust_hue = adjust_hue

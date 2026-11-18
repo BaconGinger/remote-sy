@@ -36,6 +36,9 @@
    `F.scaled_dot_product_attention`：数学上同样是 softmax 注意力，但和 flash-attn 一样
    使用 fp32 softmax 累加，避免 fp16 logit 溢出产生 inf/NaN。
 2. **kornia_moons 可选导入**：该包仅用于 `if_print=True` 的可视化，测试流程不使用，改为 try/except。
+3. **NumPy 2.x 色相抖动兼容**：torchvision 0.18 的 `ColorJitter(hue=0.2)` 在 NumPy 2.x
+   下对负色相偏移会抛 `OverflowError`。`utils/numpy_compat.py` 用显式取模复现原
+   uint8 环绕语义，并在 `train.py` 中导入生效。
 
 ## 复现步骤
 
@@ -58,15 +61,49 @@ bash /home/sy/lgp/GFNet/scripts/run_gfnet_tests.sh
 
 脚本内环境变量：`TORCH_HOME=/home/sy/lgp/GFNet/.cache/torch`、
 `PYTHONPATH=/home/sy/lgp/GFNet/code/third_party/romatch_pkg`、
-`CUDA_VISIBLE_DEVICES=${GPU:-1}`（可用 `GPU=0` 覆盖）。
+`CUDA_VISIBLE_DEVICES=${GPU:-0}`（可用 `GPU=...` 覆盖）。
 
 冒烟测试（单对图像，约 1 分钟）：
 
 ```bash
 cd /home/sy/lgp/GFNet/code
-CUDA_VISIBLE_DEVICES=1 \
+CUDA_VISIBLE_DEVICES=0 \
 /home/sy/anaconda3/envs/lhq-gf/bin/python /home/sy/lgp/GFNet/scripts/smoke_gfnet.py
 ```
+
+## 训练复现：GoogleMap 448 微调
+
+论文是两阶段训练：先在 CityScapes + ADE-20K 上训练 basic 模型，再分别用
+GoogleMap / VIS-IR 的 5,000 对对齐图像微调。官方开源了 basic 权重，所以本机只做
+**第二阶段微调**：
+
+```bash
+cd /home/sy/lgp/GFNet/code
+# 脚本内已设置 TORCH_HOME / PYTHONPATH / CUDA_VISIBLE_DEVICES
+bash /home/sy/lgp/GFNet/scripts/train_gfnet_googlemap.sh
+```
+
+等价命令：
+
+```bash
+torchrun --nproc_per_node=1 --nnodes=1 --master_port=1112 \
+    -m train --conf_path gfnet_configs/map.json --dataset googlemap \
+    --gpu_batch_size 12 --ft --ft_ckpt ckpts/basic/latest.pth --dont_log_wandb
+```
+
+| 项目 | 设置 |
+|---|---|
+| 初始化 | `ckpts/basic/latest.pth`（`--ft`） |
+| 训练数据 | `data/train/GoogleMap`（6,048 对，取前 5,000 对在线合成） |
+| 样本数 / epoch | 2,000,000 样本，80 epoch（每 epoch 25k） |
+| Batch / 学习率 | 12（单卡）；`12×1e-4/8 = 1.5e-4`，AdamW + cosine |
+| 分辨率 / 迭代 | 448×448，recurrence 560×560，N=2 |
+| 显存占用 | 约 18.3 GB / 22.5 GB（2080 Ti） |
+| 速度 | 约 1.19 s/step（12 样本），≈0.10 s/样本 |
+| 预计耗时 | 单卡约 55 小时；每 25k 样本（约 41 分钟）存一次 checkpoint |
+| 输出 | `code/workspace/googlemap/latest.pth`，日志 `logs/train_googlemap.log` |
+
+2026-11-18 启动训练。中断后重新执行脚本会从 `workspace/googlemap/latest.pth` 自动续训。
 
 ## 评测协议与预期指标
 
