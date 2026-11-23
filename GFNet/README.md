@@ -103,7 +103,21 @@ torchrun --nproc_per_node=1 --nnodes=1 --master_port=1112 \
 | 预计耗时 | 单卡约 55 小时；每 25k 样本（约 41 分钟）存一次 checkpoint |
 | 输出 | `code/workspace/googlemap/latest.pth`，日志 `logs/train_googlemap.log` |
 
-2026-11-18 启动训练。中断后重新执行脚本会从 `workspace/googlemap/latest.pth` 自动续训。
+2026-11-18 16:16 启动，2026-11-20 23:54 完成（2,024,676 步）。中断后重新执行脚本
+会从 `workspace/googlemap/latest.pth` 自动续训。
+
+训练后 GoogleMap 448 评测（`test.py`，详见 `results/results_summary.md`）：
+
+| 指标 | 训练复现 | 官方权重 | 论文 |
+|---|---|---|---|
+| AUC@3 | **51.08** | 51.93 | 51.44 |
+| AUC@5 | **66.19** | 66.58 | 66.34 |
+| AUC@10 | **80.61** | 80.84 | 80.62 |
+| AUC@20 | **89.11** | 89.36 | 89.66 |
+| ACE (px) | **2.771** | 2.577 | 2.57（MACE） |
+
+单卡 batch 12 的微调结果与论文相差在 1 个点以内。训练结束后的自动 benchmark 会因
+官方代码的路径 bug 崩溃（与训练无关），改用 `test.py` 单独评测。
 
 ## 评测协议与预期指标
 
