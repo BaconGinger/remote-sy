@@ -38,3 +38,6 @@ venv/
 # ===== 其他 =====
 .DS_Store
 Thumbs.db
+
+# ===== MCNet =====
+/MCNet/code/
