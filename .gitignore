@@ -41,3 +41,7 @@ Thumbs.db
 
 # ===== MCNet =====
 /MCNet/code/
+
+# ===== 其他下载的上游代码 =====
+/SSHNet/
+/_analysis_sources/
